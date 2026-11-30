@@ -1,17 +1,69 @@
 import json
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import pytest
 from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
+from oauthlib.oauth2 import WebApplicationClient
 
-from app.auth.google import access_token
+from app.auth.google import DRIVE_SCOPE, access_token, exchange_code
 from app.core.errors import ApiError
 from app.core.security import decrypt, encrypt, now
 from app.db.models import User
 from app.db.session import lock_user
+
+
+@pytest.mark.parametrize("parsed_scope", [False, True])
+def test_exchange_accepts_google_scopes_as_text_or_oauthlib_list(parsed_scope):
+    # Google sends text; OAuthlib converts it to a list before our code sees it.
+    # Keep the real parser in this regression test so a mocked flow cannot hide this.
+    payload = {"access_token": "example-access", "token_type": "Bearer", "scope": DRIVE_SCOPE}
+    token = (
+        WebApplicationClient("test-client").parse_request_body_response(json.dumps(payload))
+        if parsed_scope
+        else payload
+    )
+    credentials = Credentials(token="example-access", id_token="example-id-token")
+    with (
+        patch("app.auth.google.make_flow") as make_flow,
+        patch(
+            "app.auth.google.id_token.verify_oauth2_token",
+            return_value={"nonce": "expected-nonce", "sub": "openid-user"},
+        ),
+        patch("app.auth.google.httpx.Client") as http_client,
+    ):
+        http_client.return_value.__enter__.return_value.get.return_value = httpx.Response(
+            200,
+            json={"user": {"permissionId": "drive-user"}},
+            request=httpx.Request("GET", "https://www.googleapis.com/drive/v3/about"),
+        )
+        make_flow.return_value.oauth2session = SimpleNamespace(token=token)
+        make_flow.return_value.credentials = credentials
+        user_id, profile, returned_credentials = exchange_code("code", "verifier", "expected-nonce")
+    assert user_id == "openid-user"
+    assert profile["permissionId"] == "drive-user"
+    assert returned_credentials is credentials
+
+
+def test_exchange_rejects_missing_drive_permission_before_using_drive():
+    with (
+        patch("app.auth.google.make_flow") as make_flow,
+        patch(
+            "app.auth.google.id_token.verify_oauth2_token",
+            return_value={"nonce": "expected-nonce", "sub": "openid-user"},
+        ),
+        patch("app.auth.google.httpx.Client") as http_client,
+        pytest.raises(ApiError) as caught,
+    ):
+        make_flow.return_value.oauth2session = SimpleNamespace(token={"scope": ["openid"]})
+        make_flow.return_value.credentials = Credentials(token="example", id_token="example")
+        exchange_code("code", "verifier", "expected-nonce")
+    assert caught.value.code == "drive_permission_missing"
+    http_client.assert_not_called()
 
 
 def test_authentication_origin_cookie_and_identity(client):

@@ -51,7 +51,14 @@ def exchange_code(code: str, verifier: str, nonce: str) -> tuple[str, dict, Cred
     )
     if claims.get("nonce") != nonce or not claims.get("sub"):
         raise ApiError(400, "oauth_invalid", "Google sign-in could not be verified.")
-    granted = set(flow.oauth2session.token.get("scope", "").split())
+    # Google returns a space-separated string, but OAuthlib normally parses it
+    # into a list. Accept both representations before checking exact scope names.
+    scope = flow.oauth2session.token.get("scope", [])
+    if isinstance(scope, str):
+        scope = scope.split()
+    granted = (
+        set(scope) if isinstance(scope, list) and all(isinstance(s, str) for s in scope) else set()
+    )
     if DRIVE_SCOPE not in granted:
         raise ApiError(403, "drive_permission_missing", "Google Drive access was not granted.")
     with httpx.Client(timeout=15, follow_redirects=False) as client:

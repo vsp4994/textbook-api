@@ -1,6 +1,6 @@
 # Textbook API — build and understand it one file at a time
 
-Prepared for `vsp4994/textbook`, inspected at commit `622d0562d768b59e9fedb3f908dfe1e5e93200c4` on 15 September 2026. This is a new backend project to create manually; nothing was pushed to GitHub or deployed.
+Originally prepared on 15 September 2026. Updated on 28 November 2026 against frontend `fdb97e4a25a1563026e06a81af687560f1395148` and backend `21cacb104b8a3a3ea20eedfb3095210666ebc77d`. This reviewed copy restores missing setup files and fixes OAuth scope parsing and the current frontend document contract. It has not been pushed or deployed by the reviewer.
 
 ## 1. What this backend does
 
@@ -10,7 +10,7 @@ Prepared for `vsp4994/textbook`, inspected at commit `622d0562d768b59e9fedb3f908
 - Reads/writes the existing `textbook-data.json` inside Google Drive's hidden `appDataFolder`.
 - Rejects stale writes so the frontend can repeat its existing three-way merge.
 - Stores notification subscriptions and sends a daily morning reminder for starred, unfinished tasks.
-- Accepts `keepOpen` as a category preference and removes legacy `collapsed` from canonical documents.
+- Preserves the current frontend's saved category preference, `collapsed` (`false` means Keep open), and task `description`. Ordinary fold/unfold state stays in React. Older backend `keepOpen` fields are migrated only when `collapsed` is absent.
 
 Google Cloud Console is where you configure OAuth and enable Drive API. Your notebook continues to live in **Google Drive**, not Google Cloud Storage. You do not need Firebase or a storage bucket for this implementation.
 
@@ -86,15 +86,16 @@ Every package directory has an `__init__.py`; it declares a Python package. The 
 
 ## 4. First local setup on your Mac
 
-Install Python 3.12 and Docker Desktop if missing. From your newly created `textbook-api` folder:
+Install Python 3.12 and Docker Desktop if missing. On a Mac with Homebrew, use the commands below from your `textbook-api` folder. If Homebrew is missing, install it using [its official instructions](https://brew.sh/). Restore `.env.example` from the reviewed fixes bundle before copying it.
 
 ```bash
-python3.12 -m venv .venv
+brew install python@3.12
+"$(brew --prefix python@3.12)/bin/python3.12" -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.lock
 python -m pip install -e '.[dev]'
-cp .env.example .env
+cp -n .env.example .env
 python -m app.core.generate_keys
 docker compose up -d
 ```
@@ -108,7 +109,7 @@ uvicorn app.main:app --reload --port 8000 --no-access-log
 
 Open `http://localhost:8000/health` and `http://localhost:8000/docs`. Health needs the database. Swagger documents the API, but protected calls require the frontend origin and session; use the PWA for OAuth testing, not a pasted access token.
 
-Keep the frontend at `http://localhost:5173/textbook/`, with `VITE_API_BASE_URL=http://localhost:8000/api/v1`. Use `localhost` consistently; mixing `127.0.0.1` and `localhost` changes cookie/origin behavior.
+Keep the frontend at `http://localhost:5173/textbook/`. **The current frontend still calls Google directly.** It must be migrated to the backend API before `VITE_API_BASE_URL=http://localhost:8000/api/v1` has any effect. Until then, its existing login continues to use `VITE_GOOGLE_CLIENT_ID`. Use `localhost` consistently; mixing `127.0.0.1` and `localhost` changes cookie/origin behavior.
 
 In another terminal, after subscribing and syncing a starred task:
 

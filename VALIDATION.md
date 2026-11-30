@@ -1,27 +1,31 @@
-# Validation record
+# Validation record — 28 November 2026
 
-Date: 15 September 2026.
+Reviewed backend base: `vsp4994/textbook-api@21cacb104b8a3a3ea20eedfb3095210666ebc77d`.
+Reviewed frontend: `vsp4994/textbook@fdb97e4a25a1563026e06a81af687560f1395148`.
+Results below apply to the corrected files supplied with this record, not to the unchanged GitHub commit.
 
-## Executed locally
+## Executed
 
-- Python 3.12 virtual environment; project and dependencies installed successfully.
-- `ruff check textbook-api`: passed.
-- `ruff format --check textbook-api`: passed.
-- `pytest textbook-api/tests -q`: **21 passed**.
-- Alembic initial migration upgrade/downgrade tested against a disposable SQLite database.
-- Backend package compiles and imports through the test application.
+- Installed the existing `requirements.lock` and editable project with dev dependencies in a fresh Python 3.12 environment.
+- Baseline tests: **21 passed**. Those tests mocked the complete OAuth exchange and missed a real scope-parsing error.
+- Reproduced the error with the installed OAuthlib parser: Google's string scope becomes a Python list; the original `.split()` raises `AttributeError`.
+- Added regression coverage for string/list scope representations and refusing missing Drive permission before calling Drive.
+- Added current document compatibility coverage: saved collapsed preferences, default folded state, earlier keepOpen migration, markdown/link descriptions through Drive read/write, description defaults and validation, and refusing the UI-only Starred list ID as persisted activeListId.
+- Corrected suite: **29 passed**, with two existing dependency deprecation warnings.
+- `ruff check .`: passed.
+- `ruff format --check .`: passed; 35 Python files checked.
+- Initial Alembic upgrade/downgrade tested on disposable SQLite by the existing migration test.
 
-Behavioral coverage includes cookie/Origin authentication, PKCE generation, browser-bound state, callback replay rejection, successful new-user callback, encrypted token storage and refresh, terminal vs transient Google refresh failures, logout invalidation, account mismatch rejection, body limits, remote corruption, stale snapshot conflicts, duplicate version absorption, legacy starred defaults, collapsed removal/keepOpen defaults, push endpoint validation, Paris DST scheduling, completed-task exclusion, repeated subscription registration, logout subscription cascade, reminder deduplication and retry scheduling.
+Tests mock Google and Web Push and use SQLite. No real credentials or notifications were used. HTTP client creation is mocked in the OAuth regression test so local proxy environment variables cannot affect it; scope parsing uses the real installed OAuthlib library.
 
-Google and push calls are mocked in tests: no real account credentials were used and no real notification was sent. Two dependency deprecation warnings remain in the FastAPI/Starlette test-client integration; they do not fail the test suite.
+## Not executed
 
-## Not executed here
+- Live Google consent, ID-token verification, token refresh, existing Drive appData discovery or real uploads.
+- PostgreSQL migrations, row locks, simultaneous API writes or concurrent reminder jobs against a live PostgreSQL server here.
+- Docker build, deployment or the restored GitHub Actions workflow.
+- Frontend build, frontend integration changes, browser cookies or PWA installation.
+- Real push subscription/delivery, phone background scheduling or closed-app sync.
 
-- Real Google OAuth consent, refresh, existing appData discovery or Drive multipart upload.
-- Real browser HttpOnly cookie behavior across deployment domains.
-- Actual Android/iOS push delivery and OS background scheduling.
-- PostgreSQL locking/concurrent-worker behavior: no PostgreSQL server was available locally. The included CI workflow runs the behavioral suite against PostgreSQL, but that workflow has not been pushed or run.
-- Docker build and a live hosting deployment.
-- Frontend guide code integration, TypeScript compilation, frontend tests, or a production PWA build. The guide is an implementation document, not an applied patch.
+The restored CI workflow runs the behavioral tests with PostgreSQL; its migration test remains explicitly SQLite. Concurrency behavior needs separate integration verification. The frontend remains on its direct-Google implementation until its migration is completed.
 
-The dependency lock was produced by the package resolver from pyproject.toml. Application package tests used those resolved runtime versions. Review and update dependency pins intentionally, then rerun tests before deployment.
+No GitHub commit or deployment was made during this review. The existing dependency lock was retained without version changes.

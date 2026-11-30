@@ -83,12 +83,48 @@ def test_invalid_remote_never_uploads(database, document):
         assert drive.uploads == 0
 
 
-def test_fold_state_is_not_a_synced_field(document):
+@pytest.mark.parametrize("collapsed", [False, True])
+def test_current_keep_open_preference_roundtrips(document, collapsed):
     category = document["lists"][0]["categories"][0]
-    category["collapsed"] = False
+    category["collapsed"] = collapsed
     result = AppDocument.model_validate(document).model_dump()
     saved_category = result["lists"][0]["categories"][0]
-    assert "collapsed" not in saved_category
-    assert saved_category["keepOpen"] is False
+    assert saved_category["collapsed"] is collapsed
+    assert "keepOpen" not in saved_category
+    assert "hideCheckedItems" not in saved_category
+
+
+def test_category_default_is_folded_and_old_backend_preference_migrates(document):
+    assert AppDocument.model_validate(document).lists[0].categories[0].collapsed is True
+    category = document["lists"][0]["categories"][0]
     category["keepOpen"] = True
-    assert AppDocument.model_validate(document).lists[0].categories[0].keepOpen is True
+    assert AppDocument.model_validate(document).lists[0].categories[0].collapsed is False
+    # Migration must not override a preference already saved by the current PWA.
+    category["collapsed"] = True
+    assert AppDocument.model_validate(document).lists[0].categories[0].collapsed is True
+
+
+def test_description_only_task_survives_drive_write_and_read(database, document):
+    task = document["lists"][0]["categories"][0]["items"][0]
+    task["title"] = ""
+    task["description"] = "Read [FastAPI](https://fastapi.tiangolo.com/)\n\nKeep **learning**."
+    with database() as db:
+        user = lock_user(db, "drive-user")
+        drive = FakeDrive(document)
+        snapshot = read_snapshot(drive, user)
+        write_snapshot(drive, user, snapshot["revision"], AppDocument.model_validate(document))
+        saved = read_snapshot(drive, user)["documents"][0]["document"]
+    assert saved["lists"][0]["categories"][0]["items"][0] == task
+
+
+def test_old_description_defaults_and_invalid_description_is_rejected(document):
+    assert AppDocument.model_validate(document).lists[0].categories[0].items[0].description == ""
+    document["lists"][0]["categories"][0]["items"][0]["description"] = ["invalid"]
+    with pytest.raises(ValidationError):
+        AppDocument.model_validate(document)
+
+
+def test_virtual_starred_view_is_not_persisted_as_a_list(document):
+    document["activeListId"] = "__starred__"
+    with pytest.raises(ValidationError):
+        AppDocument.model_validate(document)

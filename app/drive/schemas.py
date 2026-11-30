@@ -13,6 +13,10 @@ class DocumentModel(BaseModel):
 class TodoItem(DocumentModel):
     id: str = Field(min_length=1, max_length=255)
     title: str = Field(max_length=10000)
+    # Current frontend supports markdown/link notes and description-only tasks.
+    # Default older notebooks to an empty description; preserve whitespace as entered.
+    # The existing total HTTP body limit also bounds long descriptions.
+    description: str = ""
     completed: bool
     starred: bool = False
 
@@ -20,9 +24,10 @@ class TodoItem(DocumentModel):
 class Category(DocumentModel):
     id: str = Field(min_length=1, max_length=255)
     title: str = Field(max_length=10000)
-    # Saved preference only. Fold/unfold interactions live exclusively in React state.
-    keepOpen: bool = False
-    hideCheckedItems: bool = False
+    # The current frontend calls its saved default "collapsed": false means
+    # "Keep open". Ordinary fold/unfold interactions use React's uiCollapsed
+    # state and never change this field. Keep the existing wire contract intact.
+    collapsed: bool = True
     showCheckboxes: bool = True
     sortCheckedToBottom: bool = False
     depth: int = Field(default=0, ge=0, le=20)
@@ -31,11 +36,18 @@ class Category(DocumentModel):
 
     @model_validator(mode="before")
     @classmethod
-    def remove_legacy_fold_state(cls, value):
+    def migrate_keep_open_preference(cls, value):
         if not isinstance(value, dict):
             return value
-        # Do NOT translate old collapsed=false into keepOpen=true: new defaults are folded.
-        return {key: item for key, item in value.items() if key != "collapsed"}
+        # An earlier backend guide used keepOpen. If a document was saved with
+        # that shape, translate it once. An explicit current collapsed value wins.
+        result = dict(value)
+        if "collapsed" not in result and "keepOpen" in result:
+            if not isinstance(result["keepOpen"], bool):
+                raise ValueError("keepOpen must be a boolean")
+            result["collapsed"] = not result["keepOpen"]
+        result.pop("keepOpen", None)
+        return result
 
 
 class TodoList(DocumentModel):
